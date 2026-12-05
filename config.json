@@ -1,0 +1,48 @@
+{
+  "mode": "hybrid",
+
+  "musicApps": [
+    "QQMusic",
+    "cloudmusic",
+    "Netease",
+    "Spotify",
+    "foobar2000",
+    "kugou",
+    "KuGou",
+    "iTunes",
+    "AIMP",
+    "Music.UI",
+    "AppleMusic",
+    "酷狗",
+    "酷我",
+    "网易云"
+  ],
+
+  "videoApps": [
+    "msedge", "chrome", "firefox", "brave", "opera", "vivaldi",
+    "vlc", "PotPlayer", "mpc-hc", "mpv", "bilibili",
+    "iqiyi", "qyclient", "TencentVideo", "QQLive", "Youku",
+    "Plex", "KMPlayer", "GOM", "mplayer", "mpc-be"
+  ],
+
+  "ignoreApps": [
+    "SystemSounds", "Weixin", "WeChatAppEx", "WeChat", "explorer",
+    "wallpaper64", "SearchApp", "ShellExperienceHost", "pwsh",
+    "powershell", "conhost", "WindowsTerminal", "OpenConsole",
+    "ScreenClippingHost", "DeepSeek Harness", "MusicAutoPause"
+  ],
+
+  "pollMs": 150,
+  "pollMs": 150,
+  "audioPollMs": 300,
+  "triggerDelayMs": 300,
+  "videoSustainMs": 1000,
+  "resumeDelaySec": 3,
+  "resumeMusic": true,
+  "pauseMethod": "auto",
+  "appCommandMode": "pause",
+  "audioPeakThreshold": 0.002,
+  "requireAudioForVideo": true,
+  "logLevel": "info",
+  "console": true
+}

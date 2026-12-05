@@ -1,0 +1,12 @@
+# 运行产物，不入库
+logs/
+state/
+tmp/
+*.log
+*.pid
+
+# 编辑器
+.vs/
+.vscode/
+*.swp
+Thumbs.db
