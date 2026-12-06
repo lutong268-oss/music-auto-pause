@@ -32,6 +32,17 @@
 判定要求**双证据**：SMTC 说 Playing **并且**这个应用真的在出声，才算视频。
 这一条专门解决"后台挂着静音的网课"——静音页面照样报 `Playing`，但没有音频输出，不应按掉音乐。
 
+### 本地视频：认文件，不认软件
+
+只靠 `videoApps` 名单的话，换个播放器（夸克、电影和电视、迅雷影音…）就漏了。所以音频通路的判据是三级证据任取其一：
+
+1. 进程名在 `videoApps` 名单里（快，最常见）
+2. 进程**命令行里带着视频文件路径**——双击本地视频打开时就是这样，`"…\quark.exe" --single-argument "D:\movie.mkv"`
+3. 进程**窗口标题里带着视频文件名**——文件对话框/拖拽打开、播放器单实例复用文件的情况
+
+进程名、标题都来自 20 秒缓存的轻量查询，只在"有个陌生进程在出声"时才触发，平时不额外花 CPU。
+游戏不会命中：既不在名单里，命令行/标题里也没有 `.mp4` 这类扩展名。
+
 ### 处置：三档降级
 
 | 档 | 手段 | 说明 |
@@ -90,7 +101,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\bin\uninstall.ps1
 |---|---|---|
 | `mode` | `hybrid` | 判定模式，见下 |
 | `musicApps` | QQMusic / cloudmusic / Spotify … | 认哪些进程是"音乐"，子串匹配、不区分大小写 |
-| `videoApps` | msedge / chrome / vlc / PotPlayer … | 音频通路只认名单内的播放器 |
+| `videoApps` | msedge / chrome / quark / vlc / PotPlayer … | 音频通路的"第一级证据"；不在名单里的靠命令行/标题识别 |
 | `ignoreApps` | 微信 / 系统声音 / 终端 … | 永远不算视频源 |
 | `pollMs` | 150 | 快档：查 SMTC |
 | `audioPollMs` | 300 | 慢档：查 WASAPI（带进程名缓存后 ~4ms） |
@@ -101,10 +112,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\bin\uninstall.ps1
 | `pauseMethod` | `auto` | 可强制 `smtc` / `appcmd` / `mute` 单一通道 |
 | `audioPeakThreshold` | 0.002 | 峰值阈值，低于它算没出声 |
 | `requireAudioForVideo` | true | **必须真有声才算视频**（关掉就回到"只看 SMTC 状态"） |
+| `localVideoRegex` | `\.(mp4|mkv|avi|…)` | "命令行/标题里出现这些扩展名就当视频"的匹配式 |
 
 `mode`：
 
-- `hybrid`（默认）：SMTC 里非音乐应用 Playing **且有声音** → 视频；音频通路只认 `videoApps` 里登记的播放器。
+- `hybrid`（默认）：SMTC 里非音乐应用 Playing **且有声音** → 视频；音频通路的进程要么在 `videoApps` 里，要么命令行/标题带着视频文件名。
   游戏、语音、网页提示音不会误暂停。
 - `strict`：只看 SMTC（同样要求有声）。
 - `audio`：只看谁在出声，任何非音乐进程都算（不推荐）。
@@ -121,7 +133,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\bin\uninstall.ps1
 ## 开发/测试
 
 ```powershell
-# 判定逻辑单测（23 项，纯数据驱动，不碰真实播放）
+# 判定逻辑单测（29 项，纯数据驱动，不碰真实播放）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\test-logic.ps1
 
 # 假视频源：0.5Hz 亚音频，人耳听不见但 WASAPI 峰值表读得到，用来端到端验证

@@ -110,6 +110,22 @@ $snap = New-FakeSnap @(
 $hits = @(Get-VideoHits -Snapshot $snap -Cfg $Cfg -HitSince @{})
 $s = @($hits | Where-Object { $_.Sustained }); Assert-True ($s.Count -eq 1 -and $s[0].Name -eq 'MSEdge') '只认有声的那个，静音网课被跳过'
 
+Write-Host '--- 6c. 本地视频：认文件不认软件 ---' -ForegroundColor Cyan
+Assert-True (Test-VideoSource -ProcessId 1 -ProcessName 'quark' -Cfg $Cfg -CommandLine '') '名单内的夸克直接算'
+Assert-True (Test-VideoSource -ProcessId 1 -ProcessName 'SomeUnknownApp' -Cfg $Cfg -CommandLine '"C:\Users\x\Desktop\movie.mkv" --single-argument "C:\Users\x\Desktop\movie.mkv"') '没登记的播放器：命令行带 .mkv 算视频'
+Assert-True (Test-VideoSource -ProcessId 1 -ProcessName 'SomeUnknownApp' -Cfg $Cfg -CommandLine '' -Title 'MusicAutoPause-中文宣传片.mp4 - 播放器') '没登记的播放器：窗口标题带 .mp4 算视频'
+Assert-True (-not (Test-VideoSource -ProcessId 1 -ProcessName 'SomeGame' -Cfg $Cfg -CommandLine '"C:\Games\game.exe"' -Title 'Genshin Impact')) '游戏不算视频'
+
+Write-Host '--- 6d. UWP 播放器：AppId 对不上进程名时的兜底 ---' -ForegroundColor Cyan
+$snap = New-FakeSnap @((New-FakeSmtc 'Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo' 'Playing' '电影和电视')) @(
+    (New-FakeAudio 'Video.UI' 700 0.30)
+)
+Assert-True (Test-AppAudible -Snapshot $snap -AppId 'Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo' -Cfg $Cfg) '全場只有一个非音乐进程在出声 → 认定有声'
+$snap = New-FakeSnap @((New-FakeSmtc 'chrome.exe' 'Playing' '课程')) @(
+    (New-FakeAudio 'chrome' 100 0.000),
+    (New-FakeAudio 'QQMusic' 200 0.12)
+)
+Assert-True (-not (Test-AppAudible -Snapshot $snap -AppId 'chrome.exe' -Cfg $Cfg)) '静音网课 + 只有音乐在响 → 仍判无声'
 Write-Host '--- 7. 已暂停的会话不触发 ---' -ForegroundColor Cyan
 $snap = New-FakeSnap @((New-FakeSmtc 'MSEdge' 'Paused' '暂停中')) @((New-FakeAudio 'msedge' 100 0.000))
 $hits = @(Get-VideoHits -Snapshot $snap -Cfg $Cfg -HitSince @{})

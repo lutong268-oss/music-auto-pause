@@ -70,10 +70,11 @@ function Get-DefaultConfig {
         musicApps        = @('QQMusic', 'cloudmusic', 'Netease', 'Spotify', 'foobar2000',
                              'kugou', 'KuGou', 'iTunes', 'AIMP', 'Music.UI', 'AppleMusic',
                              '虾米', '千千', '酷狗', '酷我', '网易云')
-        videoApps        = @('msedge', 'chrome', 'firefox', 'brave', 'opera', 'vivaldi',
-                             'vlc', 'PotPlayer', 'mpc-hc', 'mpv', 'bilibili', 'iqiyi',
-                             'qyclient', 'TencentVideo', 'QQLive', 'Youku', 'Plex',
-                             'KMPlayer', 'GOM', 'KMPlayer64', 'mplayer', 'mpc-be')
+        videoApps        = @('msedge', 'chrome', 'firefox', 'brave', 'opera', 'vivaldi', 'quark',
+                             'vlc', 'PotPlayer', 'PotPlayerMini', 'mpc-hc', 'mpc-hc64', 'mpc-be', 'mpv',
+                             'bilibili', 'iqiyi', 'qyclient', 'TencentVideo', 'QQLive', 'Youku', 'Plex',
+                             'KMPlayer', 'GOM', 'mplayer', 'wmplayer', 'Video.UI', 'Microsoft.Photos',
+                             'ZuneVideo', 'Xmp', 'QQPlayer', 'Storm', 'Kodi')
         ignoreApps       = @('SystemSounds', 'Weixin', 'WeChatAppEx', 'WeChat', 'explorer',
                              'wallpaper64', 'SearchApp', 'ShellExperienceHost', 'pwsh',
                              'powershell', 'conhost', 'WindowsTerminal', 'OpenConsole',
@@ -89,6 +90,7 @@ function Get-DefaultConfig {
         appCommandMode   = 'pause'   # pause(发"暂停") | toggle(发"播放/暂停")
         audioPeakThreshold = 0.002   # 峰值阈值，低于它视为没出声
         requireAudioForVideo = $true # 必须真的有声才算视频（排除静音网课/静音标签页）
+        localVideoRegex  = '\.(mp4|mkv|avi|mov|wmv|flv|f4v|ts|m2ts|m4v|webm|rmvb|rm|mpg|mpeg|3gp|ogv|asf|vob)\b'
         logLevel         = 'info'    # debug | info | warn | error
         console          = $true     # 前台运行时打印状态
     }
@@ -108,6 +110,7 @@ if ($LogLevel) { $script:Cfg.logLevel = $LogLevel }
 $script:LogDir = Join-Path $script:Root 'logs'
 $script:StateDir = Join-Path $script:Root 'state'
 $script:AudioCache = @()
+$script:ProcDetailCache = @{}
 $script:AudioCacheAt = [datetime]::MinValue
 foreach ($d in @($script:LogDir, $script:StateDir)) {
     if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
@@ -199,15 +202,69 @@ function Get-MusicTargets {
     }
 }
 
+function Get-ProcessDetail {
+    <#  取进程的命令行和主窗口标题，带 20 秒缓存（Get-CimInstance 单次要几十毫秒）  #>
+    param([int]$ProcessId)
+    if (-not $script:ProcDetailCache) { $script:ProcDetailCache = @{} }
+    $hit = $script:ProcDetailCache[$ProcessId]
+    if ($hit -and ((Get-Date) - $hit.At).TotalSeconds -lt 20) { return $hit }
+
+    $cmd = ''; $title = ''
+    try { $cmd = [string](Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop).CommandLine } catch { }
+    try { $title = [string](Get-Process -Id $ProcessId -ErrorAction Stop).MainWindowTitle } catch { }
+    $info = [pscustomobject]@{ CommandLine = $cmd; Title = $title; At = Get-Date }
+    $script:ProcDetailCache[$ProcessId] = $info
+    if ($script:ProcDetailCache.Count -gt 200) { $script:ProcDetailCache.Clear(); $script:ProcDetailCache[$ProcessId] = $info }
+    return $info
+}
+
+function Test-VideoSource {
+    <#  这个进程算不算"在放视频"。三级证据，认文件不认软件：
+        1) 在 videoApps 名单里（快，最常见）
+        2) 命令行里带着视频文件路径（双击文件打开 → 播放器进程带路径）
+        3) 窗口标题里带着视频文件名（文件对话框/拖拽打开、单实例复用的情况）
+        这样夸克、电影和电视、任何没登记过的播放器都能覆盖。  #>
+    param([int]$ProcessId, [string]$ProcessName, $Cfg, [string]$CommandLine, [string]$Title)
+
+    if (Test-NameInList $ProcessName $Cfg.videoApps) { return $true }
+
+    $re = $Cfg['localVideoRegex']
+    if (-not $re) { $re = '\.(mp4|mkv|avi|mov|wmv|flv|f4v|ts|m2ts|m4v|webm|rmvb|rm|mpg|mpeg|3gp|ogv|asf|vob)\b' }
+
+    if (-not $PSBoundParameters.ContainsKey('CommandLine')) {
+        $d = Get-ProcessDetail -ProcessId $ProcessId
+        $CommandLine = $d.CommandLine
+        $Title = $d.Title
+    }
+    if ($CommandLine -and ($CommandLine -match $re)) { return $true }
+    if ($Title -and ($Title -match $re)) { return $true }
+    return $false
+}
+
 function Test-AppAudible {
     <#  这个应用此刻是不是真的在出声（有会话、没被静音、峰值够大）。
-        用来排除"静音的网课/静音标签页"：它们照样报 Playing，但不该按掉音乐。  #>
+        用来排除"静音的网课/静音标签页"：它们照样报 Playing，但不该按掉音乐。
+        兜底：AppId 与进程名对不上时（UWP、套壳浏览器常见），只要全场只有一个非音乐进程在出声，
+        就认定是它。  #>
     param($Snapshot, [string]$AppId, $Cfg)
+    $count = 0
     foreach ($a in $Snapshot.Audio) {
         if ($a.IsSystemSounds -or $a.ProcessId -le 0) { continue }
         if ($a.Muted) { continue }
         if ($a.Peak -lt $Cfg.audioPeakThreshold) { continue }
+        if (Test-NameInList $a.ProcessName $Cfg.musicApps) { continue }
+        if (Test-NameInList $a.ProcessName $Cfg.ignoreApps) { continue }
         if (Test-SameApp $AppId $a.ProcessName) { return $true }
+        $count++
+    }
+    # 兜底只在"同时只有一个非音乐媒体会话"时启用，否则无法归属，宁可不判
+    if ($count -eq 1) {
+        $others = @($Snapshot.Smtc | Where-Object {
+                $_.Status -eq 'Playing' -and
+                -not (Test-NameInList $_.AppId $Cfg.musicApps) -and
+                -not (Test-NameInList $_.AppId $Cfg.ignoreApps)
+            })
+        if ($others.Count -le 1) { return $true }
     }
     return $false
 }
@@ -247,7 +304,8 @@ function Get-VideoHits {
             if ($a.Peak -lt $Cfg.audioPeakThreshold) { continue }
             if (Test-NameInList $a.ProcessName $Cfg.musicApps) { continue }
             if (Test-NameInList $a.ProcessName $Cfg.ignoreApps) { continue }
-            if ($needVideoList -and -not (Test-NameInList $a.ProcessName $Cfg.videoApps)) { continue }
+            # hybrid/whitelist 下：不在名单里，但命令行或窗口标题带着视频文件 → 也算视频
+            if ($needVideoList -and -not (Test-VideoSource -ProcessId $a.ProcessId -ProcessName $a.ProcessName -Cfg $Cfg)) { continue }
 
             $key = [string]$a.ProcessName
             $seen[$key] = $true

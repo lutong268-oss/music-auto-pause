@@ -19,10 +19,11 @@
   ],
 
   "videoApps": [
-    "msedge", "chrome", "firefox", "brave", "opera", "vivaldi",
-    "vlc", "PotPlayer", "mpc-hc", "mpv", "bilibili",
-    "iqiyi", "qyclient", "TencentVideo", "QQLive", "Youku",
-    "Plex", "KMPlayer", "GOM", "mplayer", "mpc-be"
+    "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "quark",
+    "vlc", "PotPlayer", "PotPlayerMini", "mpc-hc", "mpc-hc64", "mpc-be", "mpv",
+    "bilibili", "iqiyi", "qyclient", "TencentVideo", "QQLive", "Youku",
+    "Plex", "KMPlayer", "GOM", "mplayer", "wmplayer", "Video.UI",
+    "Microsoft.Photos", "ZuneVideo", "Xmp", "QQPlayer", "Storm", "Kodi"
   ],
 
   "ignoreApps": [
@@ -43,6 +44,7 @@
   "appCommandMode": "pause",
   "audioPeakThreshold": 0.002,
   "requireAudioForVideo": true,
+  "localVideoRegex": "\\.(mp4|mkv|avi|mov|wmv|flv|f4v|ts|m2ts|m4v|webm|rmvb|rm|mpg|mpeg|3gp|ogv|asf|vob)\\b",
   "logLevel": "info",
   "console": true
 }
